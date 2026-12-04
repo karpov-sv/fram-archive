@@ -43,6 +43,30 @@ from .image_data import (
 from fram.fram import Fram, parse_iso_time, get_night
 
 
+# Largest radius of a frame whose footprint is handed to q3c. The widest
+# cameras reach about 11 degrees, while q3c refuses outright any polygon much
+# above 23 degrees across, and the frames beyond this are failed astrometry
+# anyway - one with a 35 degree footprint broke every cutout search.
+MAX_FOOTPRINT_RADIUS = 20
+
+
+def covering_point(images, ra, dec):
+    """Images whose footprint contains the given point.
+
+    The radius guard sits in a CASE because that is the only place SQL promises
+    to evaluate it first: with a plain AND the planner is free to - and does -
+    test the polygon on every row of the table before anything else, and a
+    single footprint q3c rejects then fails the whole query.
+    """
+    images = images.extra(where=["q3c_radial_query(ra, dec, %s, %s, radius)"], params=(ra, dec))
+    images = images.extra(
+        where=["CASE WHEN radius < %s THEN q3c_poly_query(%s, %s, footprint10) ELSE false END"],
+        params=(MAX_FOOTPRINT_RADIUS, ra, dec),
+    )
+
+    return images
+
+
 def get_images(request):
     images = Images.objects.all()
 
@@ -163,9 +187,7 @@ def images_list(request):
             context['sr'] = sr
         else:
             # Images covering given point
-            images = images.extra(where=["q3c_radial_query(ra, dec, %s, %s, radius)"], params=(ra, dec))
-            # images = images.extra(select={'dist': "q3c_dist(ra, dec, %s, %s)"}, select_params=(ra,dec))
-            images = images.extra(where=["q3c_poly_query(%s, %s, footprint10)"], params=(ra, dec))
+            images = covering_point(images, ra, dec)
 
     # Possible values for fields
     types = image_stats_distinct('type')
@@ -211,9 +233,8 @@ def images_cutouts(request):
     context['maxdist'] = maxdist
 
     # Images containing given point
-    images = images.extra(where=["q3c_radial_query(ra, dec, %s, %s, radius)"], params=(ra, dec))
+    images = covering_point(images, ra, dec)
     images = images.extra(select={'dist': "q3c_dist(ra, dec, %s, %s)"}, select_params=(ra,dec))
-    images = images.extra(where=["q3c_poly_query(%s, %s, footprint10)"], params=(ra, dec))
 
     if maxdist > 0:
         images = images.extra(where=["q3c_dist(ra, dec, %s, %s) < %s"], params=(ra, dec, maxdist))
