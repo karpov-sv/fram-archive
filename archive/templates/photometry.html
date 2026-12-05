@@ -1191,6 +1191,82 @@
         applied in the browser, so editing them redraws immediately, and <i>&divide;2</i> / <i>&times;2</i> help
         with an eclipsing binary, whose periodogram peaks at half the true period.
       </p>
+
+      {% with base=request.scheme|add:"://"|add:request.get_host %}
+      <details class="mb-3">
+        <summary><b>Programmatic access</b></summary>
+
+        <p class="mt-2">
+          The light curve shown here is served by plain GET endpoints, which scripts may query directly, with no
+          login needed. They all take the same query parameters, so that the URL of any download on a result
+          page is a ready example to start from:
+        </p>
+        <table class="table table-sm small text-muted w-auto">
+          <thead>
+            <tr><th>Endpoint</th><th>Returns</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>{% url 'photometry_votable' %}</code></td>
+                <td>VOTable of every measurement, unaveraged, with a <code>good</code> column marking those passing the quality cuts</td></tr>
+            <tr><td><code>{% url 'photometry_text' %}</code></td>
+                <td>Text table of every measurement, unaveraged: <code>Date Time MJD Site CCD Filter Mag Magerr Flags FWHM Std Nstars</code></td></tr>
+            <tr><td><code>{% url 'photometry_mjd' %}</code></td>
+                <td>Text table of the points passing the cuts: <code>MJD Mag Magerr</code>, plus <code>Filter</code> when there is more than one</td></tr>
+            <tr><td><code>{% url 'photometry_json' %}</code></td>
+                <td>JSON the plot on this page is drawn from: the points passing the cuts, one entry per filter in <code>lcs</code>, plus the applied color correction</td></tr>
+            <tr><td><code>{% url 'photometry_lc' %}</code></td>
+                <td>JPEG plot of the light curve</td></tr>
+            <tr><td><code>{% url 'photometry_period' %}</code></td>
+                <td>JSON Lomb-Scargle periodogram of the points passing the cuts, with its <code>peaks</code> and their false alarm probabilities</td></tr>
+          </tbody>
+        </table>
+
+        <p>Parameters:</p>
+        <table class="table table-sm small text-muted w-auto">
+          <tbody>
+            <tr><td><code>ra</code>, <code>dec</code></td>
+                <td><b>Required.</b> Position in decimal degrees. Object names are not resolved here, only on the form above.</td></tr>
+            <tr><td><code>sr</code></td>
+                <td>Search radius in <b>degrees</b>, 0.01 by default. Unlike the form, the endpoints neither cap it nor default to 3 arcsec, so keep it to a few arcseconds for a single star.</td></tr>
+            <tr><td><code>name</code></td>
+                <td>Name to put in the plot title, the VOTable description and the JSON.</td></tr>
+            <tr><td><code>site</code>, <code>ccd</code>, <code>filter</code></td>
+                <td>Restrict to a site, camera or filter (e.g. <code>filter=V</code>); <code>all</code> or absent means no restriction.</td></tr>
+            <tr><td><code>night</code>, <code>night1</code>, <code>night2</code></td>
+                <td>A single night, or the first and the last night of a range, as <code>YYYYMMDD</code>.</td></tr>
+            <tr><td><code>magerr</code>, <code>nstars</code></td>
+                <td>Keep only the measurements with an error below <code>magerr</code>, and frames calibrated on at least <code>nstars</code> stars.</td></tr>
+            <tr><td><code>nofiltering</code></td>
+                <td>Any non-empty value disables the quality cuts.</td></tr>
+            <tr><td><code>sigma</code></td>
+                <td>Clip the points deviating from the median of their camera and filter by more than this many sigma.</td></tr>
+            <tr><td><code>average</code>, <code>average_window</code>, <code>average_mode</code></td>
+                <td>Combine the points closer than <code>average_window</code> seconds (600 by default) as <code>mean</code>, <code>median</code> or <code>clipped</code>.
+                    Ignored by the full text and VOTable dumps, which list single measurements.</td></tr>
+            <tr><td><code>color_aware</code>, <code>bv</code></td>
+                <td>Apply the color term of every frame: <code>color_aware=pairs</code> with the B-V measured from paired B and V points,
+                    <code>color_aware=fit</code> with one fitted from a single band; <code>bv</code> gives the color by hand.</td></tr>
+            <tr><td><code>colors</code></td>
+                <td>JSON only: also return the colors from the measurements of two bands taken close in time.</td></tr>
+            <tr><td><code>pmin</code>, <code>pmax</code></td>
+                <td>Period search only: the shortest and the longest period searched, in days (0.05 and half the time span by default).</td></tr>
+          </tbody>
+        </table>
+
+        <p>For example, the V band light curve within 3 arcsec of a position, with Python and astropy:</p>
+<pre class="small border rounded p-2"><code>from astropy.table import Table
+
+url = '{{ base }}{% url 'photometry_votable' %}?ra=10.6847&amp;dec=41.2690&amp;sr=0.000833&amp;filter=V'
+lc = Table.read(url, format='votable')
+lc = lc[lc['good']]</code></pre>
+        <p>or from the command line:</p>
+<pre class="small border rounded p-2"><code>curl -o lc.txt '{{ base }}{% url 'photometry_mjd' %}?ra=10.6847&amp;dec=41.2690&amp;sr=0.000833'</code></pre>
+        <p>
+          Results are cached for ten minutes, so repeating a query, or asking for another format of the same light
+          curve, is cheap. The first request for a crowded field may take tens of seconds.
+        </p>
+      </details>
+      {% endwith %}
     </div>
   {% endif %}
 
