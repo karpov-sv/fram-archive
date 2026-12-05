@@ -1265,11 +1265,82 @@ def period(request):
     return JsonResponse(result)
 
 
+def lc_votable(data, ra, dec, sr, name=None):
+    """
+    Serialize the measurements of `data` as a VOTable document, returned as bytes.
+
+    Every point is written, as in the full text dump, with a boolean `good`
+    marking those passing the quality cuts - the same that the plot and the
+    short text export keep.
+    """
+    from io import BytesIO
+    from astropy.table import Table
+    from astropy.io.votable import from_table
+    from astropy.io.votable.tree import Param
+    import astropy.units as u
+
+    def column(values, dtype):
+        return np.asarray(values).astype(dtype)
+
+    table = Table()
+    table['mjd'] = column(data['mjds'], np.float64)
+    table['mjd'].unit = u.day
+    table['mjd'].description = 'Modified Julian Date of the exposure'
+    table['time'] = column([Time(_, format='mjd').isot for _ in data['mjds']], str)
+    table['time'].description = 'UTC date and time of the exposure'
+    table['site'] = column(data['sites'], str)
+    table['ccd'] = column(data['ccds'], str)
+    table['filter'] = column(data['filters'], str)
+    table['mag'] = column(data['mags'], np.float64)
+    table['mag'].unit = u.mag
+    table['magerr'] = column(data['magerrs'], np.float64)
+    table['magerr'].unit = u.mag
+    table['ra'] = column(data['ras'], np.float64)
+    table['ra'].unit = u.deg
+    table['dec'] = column(data['decs'], np.float64)
+    table['dec'].unit = u.deg
+    table['flags'] = column(data['flags'], np.int32)
+    table['fwhm'] = column(data['fwhms'], np.float64)
+    table['fwhm'].unit = u.pix
+    table['std'] = column(data['stds'], np.float64)
+    table['std'].unit = u.mag
+    table['std'].description = 'Scatter of the photometric zero point of the frame'
+    table['nstars'] = column(data['nstars'], np.int32)
+    table['nstars'].description = 'Number of calibration stars in the frame'
+    table['color_term'] = column(data['color_term'], np.float64)
+    table['image_id'] = column(data['image_ids'], np.int64)
+    table['night'] = column(data['nights'], str)
+    table['good'] = column(data['idx0'], bool)
+    table['good'].description = 'Whether the point passes the quality cuts'
+
+    votable = from_table(table)
+    resource = votable.resources[0]
+    resource.description = 'FRAM light curve%s at RA=%s Dec=%s within %s deg' % (
+        ' of %s' % name if name else '', ra, dec, sr)
+    if data['color_applied']:
+        resource.description += ', mag = mag_color + %.4f*color_term' % data['bv']
+
+    # The query goes into PARAMs, where VO tools look for it
+    vtable = resource.tables[0]
+    for key, value, unit in [('ra', ra, 'deg'), ('dec', dec, 'deg'), ('sr', sr, 'deg')]:
+        vtable.params.append(Param(votable, name=key, value=value, datatype='double', unit=unit))
+    if name:
+        vtable.params.append(Param(votable, name='name', value=name, datatype='char', arraysize='*'))
+    if data['color_applied']:
+        vtable.params.append(Param(votable, name='bv', value=data['bv'], datatype='double', unit='mag',
+                                   ucd='phot.color;em.opt.B;em.opt.V'))
+
+    out = BytesIO()
+    votable.to_xml(out)
+
+    return out.getvalue()
+
+
 def lc(request, mode="jpg", size=800):
     # The full dump is of the measurements themselves, so it is taken without the
     # averaging: an averaged point is not a measurement, and the columns
     # describing the frame it was made on would describe several of them at once.
-    data = cached_lc(request, average=None) if mode == 'text' else cached_lc(request)
+    data = cached_lc(request, average=None) if mode in ['text', 'votable'] else cached_lc(request)
 
     times, mjds = data['times'], data['mjds']
     sites, ccds, filters, cols = data['sites'], data['ccds'], data['filters'], data['cols']
@@ -1442,6 +1513,16 @@ def lc(request, mode="jpg", size=800):
 
         for _ in range(len(times)):
             print(times[_], mjds[_], sites[_], ccds[_], filters[_], mags[_], magerrs[_], flags[_], fwhms[_], stds[_], nstars[_], file=response)
+
+        return response
+
+    elif mode == 'votable':
+        # The full dump again, as the text one, with the columns a VO tool needs
+        # to place and filter the points: the frame, its night and the position
+        # measured on it, and whether the point passes the quality cuts
+        response = HttpResponse(content_type='application/x-votable+xml')
+        response['Content-Disposition'] = 'attachment; filename=lc_%s_%s_%s.vot' % (ra, dec, sr)
+        response.write(lc_votable(data, ra, dec, sr, name))
 
         return response
 

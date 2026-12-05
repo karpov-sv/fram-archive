@@ -124,6 +124,7 @@ The project includes django-cprofile-middleware for performance analysis. Access
 - `/photometry/json` - Lightcurve data as JSON
 - `/photometry/text` - Lightcurve as text
 - `/photometry/mjd` - Lightcurve with MJD timestamps
+- `/photometry/votable` - Full lightcurve as a VOTable
 - `/nights/` - Browse images by observation night
 
 ## Testing Infrastructure

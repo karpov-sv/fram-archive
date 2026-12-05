@@ -1169,7 +1169,10 @@
       <p>
         The result view groups points by filter in an interactive light-curve plot with error bars and hover
         details. It also provides full and filtered text downloads, plus quick links to SIMBAD, AAVSO VSX, NSVS,
-        ASAS-SN, and Aladin for the query position.
+        ASAS-SN, and Aladin for the query position. The <i>VOTable</i> download holds every measurement, as the
+        full one does, along with the position measured on each frame, its color term, image ID and night, and a
+        <code>good</code> column marking the points that pass the quality cuts &mdash; the ones plotted and kept
+        in the filtered download. It opens directly in TOPCAT and other VO tools.
       </p>
       <p>
         <i>Search period</i> computes a Lomb-Scargle periodogram of the very points displayed, down to the
@@ -1283,7 +1286,8 @@
     {% if lc_text %}
       <div>
         <a href="{{ lc_text|safe }}">Download full data</a> -
-        <a href="{{ lc_mjd|safe }}">Short and filtered</a>
+        <a href="{{ lc_mjd|safe }}">Short and filtered</a> -
+        <a href="{{ lc_votable|safe }}" title="All measurements as a VOTable, with a column marking those passing the quality cuts">VOTable</a>
       </div>
     {% endif %}
     </div>{# dataDiv #}
